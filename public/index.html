@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>meterdesk: usage you can ask about</title>
+		<script
+			src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js"
+			defer></script>
+		<style>
+			body {
+				margin: 0;
+				font-family: system-ui, sans-serif;
+				color: #1c1c1a;
+				background: #fafaf7;
+			}
+			main {
+				max-width: 760px;
+				margin: 0 auto;
+				padding: 32px 20px 80px;
+				display: grid;
+				gap: 20px;
+			}
+			main > :is(h1, h2, p) {
+				margin: 0;
+			}
+			#days {
+				display: flex;
+				align-items: flex-end;
+				gap: 6px;
+				height: 140px;
+				margin: 0;
+				padding: 0;
+				list-style: none;
+			}
+			#days li {
+				flex: 1;
+				background: #3b6ea8;
+				border-radius: 3px 3px 0 0;
+				min-height: 2px;
+			}
+			.demos {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+				gap: 12px;
+			}
+			.demos button {
+				font: inherit;
+				font-weight: 600;
+				width: 100%;
+				padding: 12px 16px;
+				color: #fff;
+				background: #1c1c1a;
+				border: 0;
+				border-radius: 8px;
+				cursor: pointer;
+			}
+			.demos button:disabled {
+				opacity: 0.6;
+				cursor: wait;
+			}
+			.demos p {
+				margin: 10px 0 0;
+				line-height: 1.5;
+			}
+			aiconnect-chat {
+				--aic-inline-height: 520px;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>API usage</h1>
+			<p id="total">Loading usage</p>
+			<ul id="days" aria-label="Units per day, last 14 days"></ul>
+			<p>Sample data of a fictional customer.</p>
+			<h2>Try to break the bill</h2>
+			<p>Each button sends real requests to a fresh copy of the API, so the bill above does not change.</p>
+			<div class="demos">
+				<div>
+					<button type="button" data-demo="retry">Send one request 50 times</button>
+					<p role="status">An app that lost its connection sends the same request again and again.</p>
+				</div>
+				<div>
+					<button type="button" data-demo="quota">Send 20 requests with 10 units left</button>
+					<p role="status">Each needs 3 units, and all 20 arrive together.</p>
+				</div>
+			</div>
+			<aiconnect-chat
+				variant="inline"
+				mcp="/api/mcp"
+				heading="Ask about this bill"
+				credit
+				system="You explain this customer's API usage. Read get_usage before you answer, and quote its numbers. Never estimate a price: the tools hold units only."
+				suggestions='["How many units have I used this month?", "Alert me at 40,000 units"]'
+				tool-labels='{"get_usage": "Reading the usage ledger", "set_usage_alert": "Saving a usage alert"}'></aiconnect-chat>
+		</main>
+		<script>
+			document.querySelector("aiconnect-chat").approval = {
+				mode: "ask",
+				rules: [{ tool: "set_usage_alert", effect: "ask" }],
+			};
+			const outcomes = {
+				retry: (r) =>
+					`${r.sent} sent, ${r.charged} charged, ${r.replayed} answered again for free. ` +
+					`Billed ${r.used} units, not ${r.sent * r.unitsEach}.`,
+				quota: (r) =>
+					`${r.sent} sent, ${r.charged} charged, ${r.refused} refused. ` +
+					`Used ${r.used} of ${r.quota} units, never over.`,
+			};
+			for (const button of document.querySelectorAll("[data-demo]")) {
+				button.addEventListener("click", async () => {
+					const result = button.nextElementSibling;
+					button.disabled = true;
+					try {
+						const response = await fetch(`/api/demo/${button.dataset.demo}`, { method: "POST" });
+						const body = await response.json();
+						result.textContent = response.ok ? outcomes[button.dataset.demo](body) : body.error.message;
+					} catch {
+						result.textContent = "The server did not answer.";
+					}
+					button.disabled = false;
+				});
+			}
+			fetch("/api/usage")
+				.then((response) => response.json())
+				.then(({ used, quota, byDay }) => {
+					document.querySelector("#total").textContent =
+						`${used.toLocaleString("en")} of ${quota.toLocaleString("en")} units used this month`;
+					const days = new Map();
+					for (const { day, units } of byDay) {
+						days.set(day, (days.get(day) ?? 0) + units);
+					}
+					const most = Math.max(...days.values());
+					for (const [day, units] of days) {
+						const bar = document.createElement("li");
+						bar.style.height = `${(units / most) * 100}%`;
+						bar.title = `${day}: ${units.toLocaleString("en")} units`;
+						document.querySelector("#days").append(bar);
+					}
+				});
+		</script>
+	</body>
+</html>
